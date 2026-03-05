@@ -1,0 +1,3 @@
+const CHECK_INTERVAL_MS = 2 * 60 * 1000;
+
+export { CHECK_INTERVAL_MS };

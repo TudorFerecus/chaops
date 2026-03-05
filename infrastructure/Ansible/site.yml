@@ -1,0 +1,11 @@
+- name: VPN Gateway
+  hosts: vpn_gateway
+  become: true
+  roles:
+    - vpn_gateway
+
+# - name: Main server
+#   hosts: main_server
+#   become: true
+#   roles:
+#     - main_server

@@ -1,0 +1,131 @@
+
+- name: install system dependencies
+  ansible.builtin.apt:
+    pkg:
+      - ca-certificates
+      - curl
+      - gnupg
+      - lsb-release
+    state: present
+    update_cache: yes
+
+- name: add docker GPG key
+  ansible.builtin.apt_key:
+    url: https://download.docker.com/linux/ubuntu/gpg
+    state: present
+
+- name: add docker repository
+  ansible.builtin.apt_repository:
+    repo: deb [arch=amd64] https://download.docker.com/linux/ubuntu {{ ansible_facts['distribution_release'] }} stable
+    state: present
+
+- name: install docker
+  ansible.builtin.apt:
+    pkg:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-compose-plugin
+      - python3-docker
+    state: present
+    update_cache: yes
+
+- name: start docker
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: yes
+
+- name: Create docker network for chaos stack
+  community.docker.docker_network:
+    name: chaos_net
+
+- name: Create database directory
+  ansible.builtin.file:
+    path: "{{ postgres_data_dir }}"
+    state: directory
+    mode: '0755'
+
+- name: Create initialization script directory
+  ansible.builtin.file:
+    path: "/opt/postgres_init"
+    state: directory
+    mode: '0755'
+
+- name: Create Keycloak DB init script
+  ansible.builtin.copy:
+    dest: "/opt/postgres_init/01-create-keycloak-db.sql"
+    content: |
+      CREATE DATABASE keycloak;
+      GRANT ALL PRIVILEGES ON DATABASE keycloak TO {{ postgres_user }};
+    mode: '0644'
+
+- name: Start PostgreSQL container
+  community.docker.docker_container:
+    name: postgres_db
+    image: postgres:15-alpine
+    state: started
+    restart_policy: unless-stopped
+    ports:
+      - "5432:5432"
+    volumes:
+      - "{{ postgres_data_dir }}:/var/lib/postgresql/data"
+      - "/opt/postgres_init:/docker-entrypoint-initdb.d"
+    networks:
+      - name: chaos_net
+    env:
+      POSTGRES_USER: "{{ postgres_user }}"
+      POSTGRES_PASSWORD: "{{ postgres_password }}"
+      POSTGRES_DB: "{{ postgres_db }}"
+    memory: 400m
+    memory_swap: 1g
+    command: >
+      postgres
+      -c max_connections=100
+      -c shared_buffers=32MB
+      -c effective_cache_size=128MB
+      -c maintenance_work_mem=16MB
+      -c checkpoint_completion_target=0.7
+      -c wal_buffers=2MB
+      -c default_statistics_target=100
+      -c random_page_cost=1.1
+      -c work_mem=2MB
+      -c min_wal_size=80MB
+      -c max_wal_size=256MB
+
+- name: Wait for PostgreSQL to become ready
+  community.docker.docker_container_exec:
+    container: postgres_db
+    command: pg_isready -U {{ postgres_user }}
+  register: db_status
+  until: db_status.rc == 0
+  retries: 15
+  delay: 2
+
+- name: Start Keycloak container
+  community.docker.docker_container:
+    name: keycloak
+    image: quay.io/keycloak/keycloak:23.0.0
+    state: started
+    restart_policy: unless-stopped
+    command: start-dev --import-realm
+    networks:
+      - name: chaos_net
+    ports:
+      - "8080:8080"
+    env:
+      KC_DB: postgres
+      KC_DB_URL: "jdbc:postgresql://postgres_db:5432/keycloak"
+      KC_DB_USERNAME: "{{ postgres_user }}"
+      KC_DB_PASSWORD: "{{ postgres_password }}"
+      
+      KEYCLOAK_ADMIN: "{{ keycloak_admin_user }}"
+      KEYCLOAK_ADMIN_PASSWORD: "{{ keycloak_admin_pass }}"
+      
+      KC_HTTP_ENABLED: "true"
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_PORT: "8080"
+      KC_PROXY: "edge"
+    
+    memory: 600m
+    memory_swap: 1g

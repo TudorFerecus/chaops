@@ -1,0 +1,53 @@
+stages:
+  - deploy
+
+deploy_agent:
+  stage: deploy
+  image: docker:24.0.5
+  services:
+    - docker:24.0.5-dind
+  before_script:
+    - apk add --no-cache openssh-client
+    - eval $(ssh-agent -s)
+    - chmod 400 "$SSH_PRIVATE_KEY"
+    - ssh-add "$SSH_PRIVATE_KEY"
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - |
+      cat <<EOF > ~/.ssh/config
+      Host gateway
+        HostName $GATEWAY_IP
+        User $GATEWAY_USER
+        StrictHostKeyChecking no
+        
+      Host target_vm
+        HostName $TARGET_IP
+        User $TARGET_USER
+        ProxyJump gateway
+        StrictHostKeyChecking no
+      EOF
+    - chmod 600 ~/.ssh/config
+    
+  script:
+    - docker build -t chaos_agent .
+    - docker save chaos_agent -o agent.tar
+    - scp agent.tar target_vm:/tmp/agent.tar
+    - |
+      ssh target_vm "
+        docker load -i /tmp/agent.tar
+        
+        docker stop chaos_agent || true
+        docker rm chaos_agent || true
+        
+        docker run -d \
+          --name chaos_agent \
+          --restart unless-stopped \
+          -v /var/run/docker.sock:/var/run/docker.sock \
+          -e BACKEND_URL=\"$BACKEND_URL\" \
+          -e AGENT_SECRET=\"$AGENT_SECRET\" \
+          chaos_agent
+          
+        rm /tmp/agent.tar
+      "
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "prod"'

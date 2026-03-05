@@ -1,0 +1,92 @@
+generator client {
+  provider = "prisma-client-js"
+
+  binaryTargets = ["native", "linux-musl", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Start Tables
+
+enum UserRole {
+  VIEWER
+  ATTACKER
+  ADMIN
+}
+
+model Organization {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  users  User[]
+  agents Agent[]
+
+  @@map("organizations")
+}
+
+model User {
+  id    String @id 
+  email String @unique
+  username String? 
+  role UserRole[] @default([VIEWER])
+
+  organizationId String?          @map("organization_id")
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+
+  attackJobs AttackJob[]
+
+  @@map("users")
+}
+
+model Agent {
+  id            String   @id @default(uuid()) 
+  name          String
+  ipAddress     String   @map("ip_address")
+  secretKey     String   @unique @map("secret_key") 
+  status        String   
+  lastHeartbeat DateTime @default(now()) @map("last_heartbeat")
+
+  organizationId String       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id])
+
+  containers Container[]
+  attackJobs AttackJob[]
+
+  @@map("agents")
+}
+
+model Container {
+  id       String @id @default(uuid())
+  dockerId String @map("docker_id") 
+  name     String
+  image    String
+  state    String 
+
+  agentId String @map("agent_id")
+  agent   Agent  @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@unique([agentId, dockerId]) 
+  @@map("containers")
+}
+
+model AttackJob {
+  id                  String   @id @default(uuid())
+  targetContainerName String   @map("target_container_name")
+  attackType          String   @map("attack_type") 
+  status              String   
+  configuration       Json     
+  logs                String?  @db.Text 
+  createdAt           DateTime @default(now()) @map("created_at")
+
+  createdBy String @map("created_by") 
+  user      User   @relation(fields: [createdBy], references: [id])
+
+  agentId String @map("agent_id")
+  agent   Agent  @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@map("attack_jobs")
+}

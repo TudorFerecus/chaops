@@ -1,0 +1,188 @@
+
+# Needed dependencies
+- name: install system dependencies
+  ansible.builtin.apt:
+    pkg:
+      - ca-certificates
+      - curl
+      - gnupg
+      - lsb-release
+    state: present
+    update_cache: yes
+
+# Docker installation
+# Use the official Docker installation method for better reliability
+- name: add docker GPG key
+  ansible.builtin.apt_key:
+    url: https://download.docker.com/linux/ubuntu/gpg
+    state: present
+
+# Add Docker repository
+# Use ansible_facts to get the distribution release dynamically
+- name: add docker repository
+  ansible.builtin.apt_repository:
+    repo: deb [arch=amd64] https://download.docker.com/linux/ubuntu {{ ansible_facts['distribution_release'] }} stable
+    state: present
+
+# Install Docker, Nginx, Certbot packages
+# Using docker-ce for the latest stable version
+- name: install docker
+  ansible.builtin.apt:
+    pkg:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - nginx
+      - certbot
+      - docker-compose-plugin
+      - python3-certbot-nginx
+      - python3-docker
+    state: present
+    update_cache: yes
+
+- name: start docker
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: yes
+
+# making the website accesible from outside
+- name: ip forwarding
+  ansible.posix.sysctl:
+    name: net.ipv4.ip_forward
+    value: '1'
+    sysctl_set: yes
+    state: present
+    reload: yes
+
+- name: start wg-easy container
+  docker_container:
+    name: wg-easy
+    image: ghcr.io/wg-easy/wg-easy
+    state: started
+    restart_policy: unless-stopped
+    capabilities: ["NET_ADMIN", "SYS_MODULE"]
+    sysctls:
+      "net.ipv4.ip_forward": "1"
+      "net.ipv4.conf.all.src_valid_mark": "1"
+    ports:
+      - "51820:51820/udp"
+      - "{{ '127.0.0.1:51821:51821/tcp' if (enable_dns | bool) else '51821:51821/tcp' }}"
+    volumes:
+      - ~/.wg-easy:/etc/wireguard
+    env:
+      WG_HOST: "{{ domain_name if (enable_dns | bool) else ansible_host }}"
+      PASSWORD_HASH: "{{ web_password }}"
+      PORT: "51821"
+      WG_PORT: "51820"
+      WG_DEFAULT_DNS: "1.1.1.1"
+      WG_ALLOWED_IPS: "0.0.0.0/0"
+
+- name: Check SSL certs for proxy sites
+  ansible.builtin.stat:
+    path: "/etc/letsencrypt/live/{{ item.ssl_cert_name }}/fullchain.pem"
+  loop: "{{ proxy_sites }}"
+  register: vpn_gateway_proxy_ssl_checks
+
+- name: Configure Nginx proxy sites
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: "/etc/nginx/sites-available/{{ item.name }}"
+    mode: "0644"
+  loop: "{{ proxy_sites }}"
+  loop_control:
+    extended: true
+  vars:
+    ssl_exists: "{{ vpn_gateway_proxy_ssl_checks.results[ansible_loop.index0].stat.exists }}"
+  notify: Reload Nginx
+
+- name: Enable Proxy Sites
+  ansible.builtin.file:
+    src: "/etc/nginx/sites-available/{{ item.name }}"
+    dest: "/etc/nginx/sites-enabled/{{ item.name }}"
+    state: link
+  loop: "{{ proxy_sites }}"
+  notify: Reload Nginx
+
+# # use the nginx to reverse proxy the wg-easy web interface
+# - name: nginx config for wg-easy
+#   when: enable_dns | bool
+#   copy:
+#     dest: "/etc/nginx/sites-available/{{ domain_name }}"
+#     content: |
+#       server {
+#           listen 80;
+#           server_name {{ domain_name }};
+
+#           location / {
+#               proxy_pass http://127.0.0.1:51821;
+#               proxy_http_version 1.1;
+#               proxy_set_header Upgrade $http_upgrade;
+#               proxy_set_header Connection "upgrade";
+#               proxy_set_header Host $host;
+#               proxy_set_header X-Real-IP $remote_addr;
+#               proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+#           }
+#       }
+
+# - name: enable Nginx site
+#   when: enable_dns | bool
+#   file:
+#     src: "/etc/nginx/sites-available/{{ domain_name }}"
+#     dest: "/etc/nginx/sites-enabled/{{ domain_name }}"
+#     state: link
+
+
+- name: remove default nginx site
+  when: enable_dns | bool
+  file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+
+- name: Obtain SSL for Proxy Sites
+  ansible.builtin.command: >
+    certbot --nginx -d {{ item.name }}
+    --non-interactive --agree-tos -m admin@{{ domain_name }}
+    --redirect
+  args:
+    creates: "/etc/letsencrypt/live/{{ item.ssl_cert_name }}/fullchain.pem"
+  loop: "{{ proxy_sites }}"
+  notify: Reload Nginx
+
+- name: Install iptables-persistent to save rules
+  ansible.builtin.apt:
+    pkg: iptables-persistent
+    state: present
+    update_cache: true
+
+- name: Configure IPTables for NAT
+  ansible.builtin.iptables:
+    table: nat
+    chain: POSTROUTING
+    out_interface: eth0
+    source: "{{ private_subnet_cidr }}"
+    jump: MASQUERADE
+    action: append
+    comment: "NAT for Private Subnet"
+
+- name: Allow FORWARDing for Related/Established connections
+  ansible.builtin.iptables:
+    chain: FORWARD
+    ctstate: ESTABLISHED,RELATED
+    jump: ACCEPT
+    action: insert
+    rule_num: 1
+
+- name: Allow FORWARDing from Private Subnet
+  ansible.builtin.iptables:
+    chain: FORWARD
+    source: "{{ private_subnet_cidr }}"
+    out_interface: eth0
+    jump: ACCEPT
+    action: insert
+    rule_num: 2
+
+- name: Save IPTables rules
+  ansible.builtin.command:
+    cmd: netfilter-persistent save
+  changed_when: false

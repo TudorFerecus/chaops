@@ -1,0 +1,8 @@
+"postgres_data_dir": "/opt/postgres_data"
+"postgres_db": "chaos_commander_db"
+"postgres_password": "parola_complexa_1234"
+"postgres_user": "admin"
+
+"keycloak_port": 8080
+"keycloak_admin_user": "admin"
+"keycloak_admin_pass": "admin_password"

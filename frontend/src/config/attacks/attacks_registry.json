@@ -1,0 +1,48 @@
+[
+  {
+    "type": "CPU_STRESS",
+    "name": "CPU Stress Test",
+    "description": "Simulate high CPU load to test application resilience and autoscaling triggers.",
+    "icon": "Cpu",
+    "color": "blue",
+    "fields": {
+      "load": { "label": "Target Load", "unit": "%", "type": "number" },
+      "duration": { "label": "Duration", "unit": "s", "type": "number" },
+      "workers": { "label": "Worker Threads", "unit": "", "type": "number" }
+    }
+  },
+  {
+    "type": "NETWORK_DELAY",
+    "name": "Network Latency Injection",
+    "description": "Introduce delays and jitter to simulate degraded network connections.",
+    "icon": "WifiHigh",
+    "color": "amber",
+    "fields": {
+      "delay": { "label": "Base Delay", "unit": "ms", "type": "number" },
+      "jitter": { "label": "Jitter Variance", "unit": "ms", "type": "number" },
+      "duration": { "label": "Duration", "unit": "s", "type": "number" }
+    }
+  },
+  {
+    "type": "NETWORK_PACKET_LOSS",
+    "name": "Packet Loss Simulation",
+    "description": "Drop a percentage of network packets to simulate faulty network hardware.",
+    "icon": "WifiOff",
+    "color": "rose",
+    "fields": {
+      "lossPercentage": { "label": "Packet Loss", "unit": "%", "type": "number" },
+      "interface": { "label": "Target Interface", "unit": "", "type": "text" },
+      "duration": { "label": "Duration", "unit": "s", "type": "number" }
+    }
+  },
+  {
+    "type": "CONTAINER_KILL",
+    "name": "Container Kill",
+    "description": "Forcefully terminate a container using OS signals to test orchestrator restart policies.",
+    "icon": "Skull",
+    "color": "red",
+    "fields": {
+      "signal": { "label": "Kill Signal", "unit": "", "type": "text", "default": "SIGKILL" }
+    }
+  }
+]

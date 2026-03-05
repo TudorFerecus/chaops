@@ -1,0 +1,16 @@
+"enable_dns": true
+"private_subnet_cidr": "10.0.3.0/24"
+"proxy_sites":
+- "name": "vpn.tudorferecus.ro"
+  "port": 51821
+  "private_ip": "127.0.0.1"
+  "ssl_cert_name": "vpn.tudorferecus.ro"
+- "name": "keycloak.tudorferecus.ro"
+  "port": 8080
+  "private_ip": "10.0.3.4"
+  "ssl_cert_name": "keycloak.tudorferecus.ro"
+- "name": "backend.tudorferecus.ro"
+  "port": 8080
+  "private_ip": "127.0.0.1"
+  "ssl_cert_name": "backend.tudorferecus.ro"
+"web_password": "$2b$12$3UCrKF9v1ir9s3pXs.d4heym5/pKk6m5w7TFvXPamo9j630Iu0nvS"

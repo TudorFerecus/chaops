@@ -1,0 +1,11 @@
+[vpn_gateway]
+vpn_gateway ansible_host=${vm_ip} ansible_user=${vm_user} ansible_ssh_private_key_file=${private_key_vpn}
+
+[vpn_gateway:vars]
+domain_name=${record_link}
+
+[main_server]
+main_server ansible_host=${main_private_ip} ansible_user=${main_vm_user} ansible_ssh_private_key_file=${main_private_key}
+
+[main_server:vars]
+ansible_ssh_common_args='-o ProxyCommand="ssh -W %h:%p -q ${vm_user}@${vm_ip} -i ${main_private_key} -o StrictHostKeyChecking=no"'

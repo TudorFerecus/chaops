@@ -1,0 +1,63 @@
+stages:
+  - deploy
+
+deploy_backend:
+  stage: deploy
+  image: docker:24.0.5
+  environment:
+    name: $CI_COMMIT_BRANCH
+  before_script:
+    - apk add --no-cache openssh-client
+    - eval $(ssh-agent -s)
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - tr -d '\r' < "$SSH_PRIVATE_KEY" > ~/.ssh/id_rsa
+    - chmod 400 ~/.ssh/id_rsa
+    - ssh-add ~/.ssh/id_rsa
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - |
+      cat <<EOF > ~/.ssh/config
+      Host gateway
+        HostName $GATEWAY_IP
+        User $GATEWAY_USER
+        StrictHostKeyChecking no
+        
+      Host target_vm
+        HostName $TARGET_IP
+        User $TARGET_USER
+        ProxyJump gateway
+        StrictHostKeyChecking no
+      EOF
+    - chmod 600 ~/.ssh/config
+
+  script:
+    - docker build --network host -t chaos_backend .
+    - docker save chaos_backend -o backend.tar
+    - scp backend.tar target_vm:/tmp/backend.tar
+    - |
+      ssh target_vm "
+        docker load -i /tmp/backend.tar
+        
+        docker stop \"$CONTAINER_NAME\" || true
+        docker rm \"$CONTAINER_NAME\" || true
+        
+        docker run -d \
+          --name \"$CONTAINER_NAME\" \
+          --restart unless-stopped \
+          --network host \
+          -v /var/run/docker.sock:/var/run/docker.sock \
+          -e DATABASE_URL=\"$DATABASE_URL\" \
+          -e KEYCLOAK_ISSUER=\"$KEYCLOAK_ISSUER\" \
+          -e ALLOWED_ORIGIN=\"$ALLOWED_ORIGIN\" \
+          -e NODE_ENV=production \
+          -e BACKEND_URL=\"$BACKEND_URL\" \
+          -e PORT=\"$PORT\" \
+          -l com.agent.is-saboteur \
+          chaos_backend
+          
+        rm /tmp/backend.tar
+      "
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "prod"'
+    - if: '$CI_COMMIT_BRANCH == "dev"'

@@ -1,0 +1,14 @@
+stages:
+  - deploy
+
+deploy_frontend:
+  stage: deploy
+  image: node:20-alpine
+  before_script:
+    - npm install -g wrangler
+  script:
+    - npm ci
+    - npm run build
+    - wrangler pages deploy build --project-name chaos-frontend --branch prod
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "prod"'
